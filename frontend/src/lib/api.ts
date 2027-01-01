@@ -1,3 +1,5 @@
+import { whenAwake } from './wake';
+
 // In production the API is served from this same origin (Vercel rewrites
 // /api/* to Render; Nginx proxies /api/ to the Node process on the VPS), so the
 // base is empty and requests go to /api/... on whatever host the site is on.
@@ -30,19 +32,26 @@ interface RequestOptions {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method || 'GET',
-    credentials: 'include',
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const method = options.method || 'GET';
 
-  const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+  const send = async () => {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      credentials: 'include',
+      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
 
-  if (!res.ok) {
-    const message = (data && (data.message as string)) || `Request failed (${res.status})`;
-    throw new ApiError(res.status, message);
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+    return { ok: res.ok, status: res.status, data };
+  };
+
+  const { ok, status, data } = method === 'GET' ? await whenAwake(send) : await send();
+
+  if (!ok) {
+    const message = (data && (data.message as string)) || `Request failed (${status})`;
+    throw new ApiError(status, message);
   }
 
   return data as T;
